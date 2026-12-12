@@ -619,14 +619,16 @@ namespace GambaUtilities
 
 			private void DrawSettings(Platform platform)
 			{
-				SerializedProperty settings = platform switch
+				string name = platform switch
 				{
-					Platform.Editor => serializedObject.FindProperty(nameof(editor)),
-					Platform.Desktop => serializedObject.FindProperty(nameof(desktop)),
-					Platform.Web => serializedObject.FindProperty(nameof(web)),
-					Platform.Mobile => serializedObject.FindProperty(nameof(mobile)),
+					Platform.Editor => nameof(editor),
+					Platform.Desktop => nameof(desktop),
+					Platform.Web => nameof(web),
+					Platform.Mobile => nameof(mobile),
 					_ => throw new InvalidCastException()
 				};
+
+				SerializedProperty settings = serializedObject.FindProperty(name);
 
 				DrawTarget(settings, out Values.Target target);
 				DrawFramerate(settings, target);

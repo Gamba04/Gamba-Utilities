@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using UnityEngine;
@@ -13,6 +14,31 @@ namespace GambaUtilities
 	public static class CoreUtilities
 	{
 		public const string scriptableRoot = "Gamba Utilities/";
+
+		#region Generic
+
+		private static class GenericConverter<A, B>
+		{
+			public static readonly Func<A, B> convert = CreateDelegate();
+
+			private static Func<A, B> CreateDelegate()
+			{
+				ParameterExpression parameter = Expression.Parameter(typeof(A));
+				UnaryExpression body = Expression.Convert(parameter, typeof(B));
+
+				return Expression.Lambda<Func<A, B>>(body, parameter).Compile();
+			}
+		}
+
+		/// <summary> Converts a <paramref name="value"/> of type <typeparamref name="A"/> into <typeparamref name="B"/> with a runtime-compiled expression that allows compatible generic value types to be converted without boxing (requires dynamic JIT compilation). </summary>
+		public static B Convert<A, B>(A value) => GenericConverter<A, B>.convert(value);
+
+		/// <summary> Compares two values of type <typeparamref name="T"/> with an optimized method that allows compatible generic value types to be compared without boxing. </summary>
+		public static bool Equals<T>(T x, T y) => EqualityComparer<T>.Default.Equals(x, y);
+
+		#endregion
+
+		// ----------------------------------------------------------------------------------------------------
 
 		#region Lists
 
@@ -250,6 +276,37 @@ namespace GambaUtilities
 
 		#region Enums
 
+		private static class EnumAndOperator<E>
+			where E : Enum
+		{
+			public static readonly Func<E, E, E> and = CreateDelegate();
+
+			private static Func<E, E, E> CreateDelegate()
+			{
+				Type type = typeof(E);
+				ParameterExpression value = Expression.Parameter(type);
+				ParameterExpression flag = Expression.Parameter(type);
+
+				Type underlyingType = Enum.GetUnderlyingType(type);
+				UnaryExpression underlyingValue = Expression.Convert(value, underlyingType);
+				UnaryExpression underlyingFlag = Expression.Convert(flag, underlyingType);
+
+				BinaryExpression result = Expression.And(underlyingValue, underlyingFlag);
+				UnaryExpression body = Expression.Convert(result, type);
+
+				return Expression.Lambda<Func<E, E, E>>(body, value, flag).Compile();
+			}
+		}
+
+		/// <summary> Checks whether <paramref name="value"/> contains <paramref name="flag"/> with a runtime-compiled expression without boxing. </summary>
+		public static bool HasFlagNonAlloc<E>(this E value, E flag)
+			where E : Enum
+		{
+			E and = EnumAndOperator<E>.and(value, flag);
+
+			return Equals(and, flag);
+		}
+
 		/// <summary> Gets the amount of values in <typeparamref name="E"/>. </summary>
 		public static int GetEnumLength<E>() where E : Enum => GetEnumLength(typeof(E));
 
@@ -260,33 +317,27 @@ namespace GambaUtilities
 		public static bool IsEither<E>(this E value, E value1, E value2)
 			where E : Enum
 		{
-			EqualityComparer<E> comparer = EqualityComparer<E>.Default;
-
 			return Equals(value1) || Equals(value2);
 
-			bool Equals(E target) => comparer.Equals(value, target);
+			bool Equals(E target) => CoreUtilities.Equals(value, target);
 		}
 
 		/// <summary> Checks whether the <typeparamref name="E"/> is equal to any of these values. </summary>
 		public static bool IsEither<E>(this E value, E value1, E value2, E value3)
 			where E : Enum
 		{
-			EqualityComparer<E> comparer = EqualityComparer<E>.Default;
-
 			return Equals(value1) || Equals(value2) || Equals(value3);
 
-			bool Equals(E target) => comparer.Equals(value, target);
+			bool Equals(E target) => CoreUtilities.Equals(value, target);
 		}
 
 		/// <summary> Checks whether the <typeparamref name="E"/> is equal to any of these values. </summary>
 		public static bool IsEither<E>(this E value, E value1, E value2, E value3, E value4)
 			where E : Enum
 		{
-			EqualityComparer<E> comparer = EqualityComparer<E>.Default;
-
 			return Equals(value1) || Equals(value2) || Equals(value3) || Equals(value4);
 
-			bool Equals(E target) => comparer.Equals(value, target);
+			bool Equals(E target) => CoreUtilities.Equals(value, target);
 		}
 
 		/// <summary> Checks whether the <typeparamref name="E"/> is equal to any of these <paramref name="values"/>. </summary>
@@ -294,11 +345,9 @@ namespace GambaUtilities
 		public static bool IsEither<E>(this E value, params E[] values)
 			where E : Enum
 		{
-			EqualityComparer<E> comparer = EqualityComparer<E>.Default;
-
 			foreach (E current in values)
 			{
-				if (comparer.Equals(value, current))
+				if (Equals(value, current))
 				{
 					return true;
 				}
@@ -347,6 +396,42 @@ namespace GambaUtilities
 			text = Regex.Replace(text, @"(?<!^)(?=\p{Lu}\p{Ll})|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Ll})(?=\p{N})|(?<=\p{N})(?=\p{L})", " ");
 
 			return text;
+		}
+
+		#endregion
+
+		// ----------------------------------------------------------------------------------------------------
+
+		#region Objects
+
+		public static void RecordUndo(Object target, Action action, string description = "")
+		{
+			SetRecording(true);
+			action?.Invoke();
+			SetRecording(false);
+
+			void SetRecording(bool enabled)
+			{
+
+#if UNITY_EDITOR
+
+				if (!Application.isPlaying)
+				{
+					if (enabled) Undo.RecordObject(target, description);
+					else Undo.FlushUndoRecordObjects();
+				}
+
+#endif
+
+			}
+		}
+
+		/// <summary> Returns the <typeparamref name="O"/> only if it actually exists. </summary>
+		/// <remarks> Operators different than the ones overloaded by Unity don't evaluate to <see langword="null"/> when the <typeparamref name="O"/> is missing or can't be resolved; this fixes that. </remarks>
+		public static O ExistingObject<O>(this O obj)
+			where O : Object
+		{
+			return obj ? obj : null;
 		}
 
 		#endregion
@@ -594,42 +679,6 @@ namespace GambaUtilities
 			source.rolloffMode = AudioRolloffMode.Logarithmic;
 			source.minDistance = 1;
 			source.maxDistance = 500;
-		}
-
-		#endregion
-
-		// ----------------------------------------------------------------------------------------------------
-
-		#region Objects
-
-		public static void RecordUndo(Object target, Action action, string description = "")
-		{
-			SetRecording(true);
-			action?.Invoke();
-			SetRecording(false);
-
-			void SetRecording(bool enabled)
-			{
-
-#if UNITY_EDITOR
-
-				if (!Application.isPlaying)
-				{
-					if (enabled) Undo.RecordObject(target, description);
-					else Undo.FlushUndoRecordObjects();
-				}
-
-#endif
-
-			}
-		}
-
-		/// <summary> Returns the <typeparamref name="O"/> only if it actually exists. </summary>
-		/// <remarks> Operators different than the ones overloaded by Unity don't evaluate to <see langword="null"/> when the <typeparamref name="O"/> is missing or can't be resolved; this fixes that. </remarks>
-		public static O ExistingObject<O>(this O obj)
-			where O : Object
-		{
-			return obj ? obj : null;
 		}
 
 		#endregion

@@ -41,7 +41,6 @@ namespace GambaUtilities.Editor
 			try
 			{
 				value = property.GetValueOfType<T>();
-
 				return value is Object obj ? obj : true;
 			}
 			catch

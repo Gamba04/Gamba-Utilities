@@ -2,34 +2,16 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
-using UnityEngine.UI;
 using UnityEditor;
 
 namespace GambaUtilities.UI
 {
 	using Editor;
 
-	[SelectionBase]
-	[DisallowMultipleComponent]
-	[HideMonoScript]
-	public class Button : TouchReceiver
+	public class Button : InteractiveGraphic
 	{
 
 		#region Target
-
-		private enum TargetSpace
-		{
-			UI,
-			World
-		}
-
-		private enum ButtonState
-		{
-			None,
-			Normal,
-			Hover,
-			Pressed
-		}
 
 		[Serializable]
 		private class Target : SerializableElement
@@ -72,33 +54,44 @@ namespace GambaUtilities.UI
 
 			#region States
 
-			public void SetState(ButtonState state)
+			public void SetState(InteractionState state)
 			{
 				TargetState target = GetTarget(state);
 
 				if (transition.Start(target, true))
 				{
-					graphic.Apply(target);
+					Apply(graphic, target);
 				}
 			}
 
-			public void ApplyState(ButtonState state)
+			public void ApplyState(InteractionState state)
 			{
 				TargetState target = GetTarget(state);
 
-				graphic.Apply(target);
+				Apply(graphic, target);
 			}
 
-			private TargetState GetTarget(ButtonState state)
+			private TargetState GetTarget(InteractionState state)
 			{
 				return state switch
 				{
-					ButtonState.None => TargetState.Default,
-					ButtonState.Normal => normal,
-					ButtonState.Hover => hover,
-					ButtonState.Pressed => pressed,
+					InteractionState.None => TargetState.Default,
+					InteractionState.Normal => normal,
+					InteractionState.Hover => hover,
+					InteractionState.Pressed => pressed,
 					_ => throw new InvalidCastException()
 				};
+			}
+
+			private void Apply(TargetGraphic graphic, TargetState state)
+			{
+				graphic.SetColor(state.color);
+				graphic.SetScale(state.scale);
+
+				if (state.overridePosition)
+				{
+					graphic.SetLocalPosition(state.position);
+				}
 			}
 
 			#endregion
@@ -107,27 +100,27 @@ namespace GambaUtilities.UI
 
 			#region Update
 
-			public void Update(bool interactable)
+			public void Update(bool interactions)
 			{
-				UpdateInteractions(interactable);
+				UpdateInteractions(interactions);
 				UpdateTransition();
 			}
 
-			private void UpdateInteractions(bool interactable)
+			private void UpdateInteractions(bool interactions)
 			{
-				if (!interactable && interactions)
+				if (!interactions && this.interactions)
 				{
 					transition.Start(normal, true);
 				}
 
-				interactions = interactable;
+				this.interactions = interactions;
 			}
 
 			private void UpdateTransition()
 			{
 				if (transition.Update(out TargetState state))
 				{
-					graphic.Apply(state);
+					Apply(graphic, state);
 				}
 			}
 
@@ -137,17 +130,18 @@ namespace GambaUtilities.UI
 
 			#region Editor
 
-			public void EditorUpdate(int index, TargetSpace space, ButtonState preview)
+			public void EditorUpdate(int index, InteractionSpace space, InteractionState preview)
 			{
 				UpdateValues(index, space);
 				ApplyState(preview);
 			}
 
-			private void UpdateValues(int index, TargetSpace space)
+			private void UpdateValues(int index, InteractionSpace space)
 			{
 				name = $"Target {index + 1}";
 
-				graphic.space = space;
+				graphic.EditorUpdate(space, true);
+
 				transition.value = normal;
 				transition.duration = duration;
 			}
@@ -166,45 +160,6 @@ namespace GambaUtilities.UI
 		}
 
 		[Serializable]
-		private struct TargetGraphic
-		{
-			[HideInInspector]
-			public TargetSpace space;
-			public Graphic graphic;
-			public SpriteRenderer sprite;
-
-			public void Apply(TargetState state)
-			{
-				switch (space)
-				{
-					case TargetSpace.UI:
-
-						if (graphic)
-						{
-							graphic.canvasRenderer.SetColor(state.color);
-							graphic.rectTransform.localScale = state.scale.GetScale2D();
-
-							if (state.overridePosition) graphic.rectTransform.anchoredPosition = state.position;
-						}
-
-						break;
-
-					case TargetSpace.World:
-
-						if (sprite)
-						{
-							sprite.color = state.color;
-							sprite.transform.localScale = state.scale.GetScale2D();
-
-							if (state.overridePosition) sprite.transform.localPosition = state.position.WithDepth(sprite.transform.localPosition.z);
-						}
-
-						break;
-				}
-			}
-		}
-
-		[Serializable]
 		private struct TargetState : ITransitionable<TargetState>
 		{
 			[HideInInspector]
@@ -215,7 +170,7 @@ namespace GambaUtilities.UI
 			public Vector2 position;
 			public Vector2 scale;
 
-			public readonly static TargetState Default = new TargetState(Color.white, Vector2.zero, Vector2.one);
+			public static TargetState Default => new TargetState(Color.white, Vector2.zero, Vector2.one);
 
 			public TargetState(Color color, Vector2 position, Vector2 scale) : this()
 			{
@@ -236,17 +191,13 @@ namespace GambaUtilities.UI
 
 		#endregion
 
-		[SerializeField, HideInInspector]
-		private Canvas canvas;
-
-		public bool interactable = true;
-
 		[Space]
 		[SerializeField]
-		private TargetSpace space;
+		private InteractionSpace space;
 		[SerializeField]
-		[ShowIf(nameof(space), TargetSpace.World)]
-		private new Collider2D collider;
+		private TargetInput input;
+
+		[Space]
 		[SerializeField]
 		[Tooltip("Right-click to toggle position")]
 		private List<Target> targets;
@@ -257,7 +208,7 @@ namespace GambaUtilities.UI
 
 		[Space]
 		[SerializeField]
-		private ButtonState preview;
+		private InteractionState preview;
 
 		public event Action onHoverEnter;
 		public event Action onHoverExit;
@@ -266,14 +217,12 @@ namespace GambaUtilities.UI
 
 		public UnityEvent OnClick => onClick;
 
-		public static bool interactions = true;
-
 		#region Init
 
 		protected override void Init()
 		{
-			preview = ButtonState.None;
-			targets.ForEach(target => target.ApplyState(ButtonState.Normal));
+			preview = InteractionState.None;
+			targets.ForEach(target => target.ApplyState(InteractionState.Normal));
 		}
 
 		#endregion
@@ -284,31 +233,18 @@ namespace GambaUtilities.UI
 
 		public override bool Validate(GameTouch touch)
 		{
-			bool interactable = this.interactable && interactions;
-
 			return interactable && base.Validate(touch);
 		}
 
 		public override bool Overlap(Vector2 screenPosition)
 		{
-			return space switch
-			{
-				TargetSpace.UI => OverlapUI(),
-				TargetSpace.World => OverlapWorld(),
-				_ => false
-			};
-
-			bool OverlapUI() => canvas ? this.OverlapUI(screenPosition, canvas) : false;
-
-			bool OverlapWorld() => collider ? Overlap2D(screenPosition, collider) : false;
+			return OverlapInput(screenPosition, space, input);
 		}
 
 		public override void ReceiveTouch(GameTouch touch, bool isInitial, bool isCurrent)
 		{
 			if (isInitial || touch.IsHover)
 			{
-				ButtonState state = ButtonState.None;
-
 				switch (touch.state)
 				{
 					case TouchState.HoverEnter: OnHoverEnter(); break;
@@ -318,59 +254,59 @@ namespace GambaUtilities.UI
 					case TouchState.Release: OnRelease(); break;
 					case TouchState.Cancel: OnCancel(); break;
 				}
+			}
 
-				if (state > ButtonState.None)
+			void OnHoverEnter()
+			{
+				SetState(InteractionState.Hover);
+
+				onHoverEnter?.Invoke();
+			}
+
+			void OnHoverExit()
+			{
+				SetState(InteractionState.Normal);
+
+				onHoverExit?.Invoke();
+			}
+
+			void OnPress()
+			{
+				SetState(InteractionState.Pressed);
+
+				onPress?.Invoke();
+			}
+
+			void OnHold()
+			{
+				if (!isCurrent)
 				{
-					foreach (Target target in targets)
-					{
-						target.SetState(state);
-					}
+					SetState(InteractionState.Normal);
+
+					Discard(touch);
+
+					onAbort?.Invoke();
 				}
+			}
 
-				void OnHoverEnter()
+			void OnRelease()
+			{
+				SetState(InteractionState.Normal);
+
+				if (isCurrent) onClick?.Invoke();
+				else onAbort?.Invoke();
+			}
+
+			void OnCancel()
+			{
+				SetState(InteractionState.Normal);
+			}
+
+			void SetState(InteractionState state)
+			{
+				foreach (Target target in targets)
 				{
-					state = ButtonState.Hover;
-
-					onHoverEnter?.Invoke();
-				}
-
-				void OnHoverExit()
-				{
-					state = ButtonState.Normal;
-
-					onHoverExit?.Invoke();
-				}
-
-				void OnPress()
-				{
-					state = ButtonState.Pressed;
-
-					onPress?.Invoke();
-				}
-
-				void OnHold()
-				{
-					if (!isCurrent)
-					{
-						state = ButtonState.Normal;
-
-						Discard(touch);
-
-						onAbort?.Invoke();
-					}
-				}
-
-				void OnRelease()
-				{
-					state = ButtonState.Normal;
-
-					if (isCurrent) onClick?.Invoke();
-					else onAbort?.Invoke();
-				}
-
-				void OnCancel()
-				{
-					state = ButtonState.Normal;
+					target.SetState(state);
 				}
 			}
 		}
@@ -383,8 +319,6 @@ namespace GambaUtilities.UI
 
 		private void Update()
 		{
-			bool interactable = this.interactable && interactions;
-
 			foreach (Target target in targets)
 			{
 				target.Update(interactable);
@@ -399,29 +333,24 @@ namespace GambaUtilities.UI
 
 #if UNITY_EDITOR
 
-		#region Button
+		#region General
 
 		private void Reset()
 		{
-			space = transform is RectTransform ? TargetSpace.UI : TargetSpace.World;
+			ResetInput(out space, out input);
+
 			targets = new List<Target>() { new Target() };
 
 			OnValidate();
 		}
 
-		private void OnValidate()
+		protected override void OnValidate()
 		{
-			UpdateCanvas();
+			base.OnValidate();
+
+			input.EditorUpdate(space);
+
 			UpdateTargets();
-		}
-
-		private void UpdateCanvas()
-		{
-			if (IsUI() && !IsCached()) canvas = GetComponentInParent<Canvas>();
-
-			bool IsUI() => space == TargetSpace.UI && transform is RectTransform;
-
-			bool IsCached() => canvas && transform.IsChildOf(canvas.transform);
 		}
 
 		private void UpdateTargets()
@@ -477,48 +406,10 @@ namespace GambaUtilities.UI
 
 		// ----------------------------------------------------------------------------------------------------
 
-		#region Target Graphic
+		#region Interaction State
 
-		[CustomPropertyDrawer(typeof(TargetGraphic))]
-		private class TargetGraphicDrawer : PropertyDrawer
-		{
-			public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
-			{
-				TargetSpace space = GetSpace(property);
-
-				DrawGraphic(position, property, space);
-			}
-
-			private TargetSpace GetSpace(SerializedProperty property)
-			{
-				SerializedProperty space = property.FindPropertyRelative(nameof(TargetGraphic.space));
-
-				return (TargetSpace)Enum.GetValues(typeof(TargetSpace)).GetValue(space.enumValueIndex);
-			}
-
-			private void DrawGraphic(Rect position, SerializedProperty property, TargetSpace space)
-			{
-				string name = space switch
-				{
-					TargetSpace.UI => nameof(TargetGraphic.graphic),
-					TargetSpace.World => nameof(TargetGraphic.sprite),
-					_ => throw new InvalidCastException()
-				};
-
-				SerializedProperty graphic = property.FindPropertyRelative(name);
-
-				EditorGUI.PropertyField(position, graphic);
-			}
-		}
-
-		#endregion
-
-		// ----------------------------------------------------------------------------------------------------
-
-		#region Preview State
-
-		[CustomPropertyDrawer(typeof(ButtonState))]
-		private class PreviewStateDrawer : PropertyDrawer
+		[CustomPropertyDrawer(typeof(InteractionState))]
+		private class InteractionStateDrawer : PropertyDrawer
 		{
 			public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
 			{
