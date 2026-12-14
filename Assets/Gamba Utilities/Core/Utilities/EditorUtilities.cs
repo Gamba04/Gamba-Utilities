@@ -107,6 +107,63 @@ namespace GambaUtilities.Editor
 
 		// ----------------------------------------------------------------------------------------------------
 
+		#region Context Menu
+
+		/// <summary> Initializes the handling of the context menu of a <typeparamref name="P"/> in the Inspector of <typeparamref name="O"/>. </summary>
+		/// <remarks> Call this inside a static method decorated with <see cref="InitializeOnLoadMethodAttribute"/>. </remarks>
+		/// <typeparam name="O"> The container <see cref="Object"/> of the property. </typeparam>
+		/// <typeparam name="P"> The controlled type of the property. </typeparam>
+		public static void InitContextMenu<O, P>(Action<GenericMenu, SerializedProperty> callback)
+			where O : Object
+		{
+			EditorApplication.contextualPropertyMenu += OnContextMenu;
+
+			void OnContextMenu(GenericMenu menu, SerializedProperty property)
+			{
+				if (ValidateContextMenu<O, P>(property, out _, out _))
+				{
+					callback?.Invoke(menu, property);
+				}
+			}
+		}
+
+		/// <summary> Initializes the handling of the context menu of a <typeparamref name="P"/> in the Inspector of <typeparamref name="O"/>. </summary>
+		/// <remarks> Call this inside a static method decorated with <see cref="InitializeOnLoadMethodAttribute"/>. </remarks>
+		/// <typeparam name="O"> The container <see cref="Object"/> of the property. </typeparam>
+		/// <typeparam name="P"> The controlled type of the property. </typeparam>
+		public static void InitContextMenu<O, P>(Action<GenericMenu, SerializedProperty, O, P> callback)
+			where O : Object
+		{
+			EditorApplication.contextualPropertyMenu += OnContextMenu;
+
+			void OnContextMenu(GenericMenu menu, SerializedProperty property)
+			{
+				if (ValidateContextMenu(property, out O target, out P value))
+				{
+					callback?.Invoke(menu, property, target, value);
+				}
+			}
+		}
+
+		/// <summary> Validates that the <paramref name="property"/> controls a <typeparamref name="P"/> and is contained by <typeparamref name="O"/>. </summary>
+		public static bool ValidateContextMenu<O, P>(SerializedProperty property, out O target, out P value)
+			where O : Object
+		{
+			target = default;
+			value = default;
+
+			if (property.serializedObject.targetObject is O obj && property.TryGetValueOfType(out value))
+			{
+				return target = obj;
+			}
+
+			return false;
+		}
+
+		#endregion
+
+		// ----------------------------------------------------------------------------------------------------
+
 		#region Assets
 
 		public static T FindAssetOfType<T>()

@@ -128,10 +128,13 @@ namespace GambaUtilities.UI
 			private TargetSelection selection;
 			[SerializeField, HideInInspector]
 			private TargetSelection key;
+			[SerializeField, HideInInspector]
+			private bool enableHover;
 
 			[SerializeField]
 			private Color normal;
 			[SerializeField]
+			[ShowIf(nameof(enableHover), true)]
 			private Color hover;
 			[SerializeField]
 			private Color pressed;
@@ -142,12 +145,15 @@ namespace GambaUtilities.UI
 			[SerializeField, HideInInspector]
 			private Transition<Color> transition;
 
+			public const string enableHoverName = nameof(enableHover);
+
 			public bool IsSelected => selection.HasFlagNonAlloc(key);
 
 			#region Default
 
 			public static Target Default => new Target()
 			{
+				enableHover = true,
 				normal = Color.white,
 				hover = Color.white,
 				pressed = Color.white,
@@ -163,7 +169,7 @@ namespace GambaUtilities.UI
 
 			public void SetState(InteractionState state)
 			{
-				if (IsSelected)
+				if (ValidateState(state))
 				{
 					Color color = GetColor(state);
 
@@ -176,12 +182,17 @@ namespace GambaUtilities.UI
 
 			public void ApplyState(InteractionState state)
 			{
-				if (IsSelected)
+				if (ValidateState(state))
 				{
 					Color color = GetColor(state);
 
 					graphic.SetColor(color);
 				}
+			}
+
+			private bool ValidateState(InteractionState state)
+			{
+				return IsSelected && (state != InteractionState.Hover || enableHover);
 			}
 
 			private Color GetColor(InteractionState state)
@@ -635,6 +646,28 @@ namespace GambaUtilities.UI
 
 		// ----------------------------------------------------------------------------------------------------
 
+		#region Context Menu
+
+		[InitializeOnLoadMethod]
+		private static void InitContextMenu() => EditorUtilities.InitContextMenu<Slider, Target>(OnContextMenu);
+
+		private static void OnContextMenu(GenericMenu menu, SerializedProperty property)
+		{
+			SerializedProperty enableHover = property.FindPropertyRelative(Target.enableHoverName);
+
+			menu.AddItem(new GUIContent("Enable Hover"), enableHover.boolValue, ToggleHover);
+
+			void ToggleHover()
+			{
+				enableHover.boolValue = !enableHover.boolValue;
+				enableHover.serializedObject.ApplyModifiedProperties();
+			}
+		}
+
+		#endregion
+
+		// ----------------------------------------------------------------------------------------------------
+
 		#region Target Input
 
 		[CustomPropertyDrawer(typeof(TargetInput))]
@@ -666,6 +699,8 @@ namespace GambaUtilities.UI
 
 			public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
 			{
+				label.tooltip = "Right-click to toggle hover";
+
 				if (Validate(property)) EditorGUI.PropertyField(position, property, label, true);
 			}
 

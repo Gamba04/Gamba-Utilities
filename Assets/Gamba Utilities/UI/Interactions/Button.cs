@@ -16,14 +16,17 @@ namespace GambaUtilities.UI
 		[Serializable]
 		private class Target : SerializableElement
 		{
-			[SerializeField, HideInInspector]
-			public bool overridePosition;
+			[HideInInspector]
+			public bool enableHover;
+			[HideInInspector]
+			public bool enablePosition;
 
 			[SerializeField]
 			private TargetGraphic graphic;
 			[SerializeField]
 			private TargetState normal;
 			[SerializeField]
+			[ShowIf(nameof(enableHover), true)]
 			private TargetState hover;
 			[SerializeField]
 			private TargetState pressed;
@@ -42,6 +45,7 @@ namespace GambaUtilities.UI
 
 			public override void Init()
 			{
+				enableHover = true;
 				normal = TargetState.Default;
 				hover = TargetState.Default;
 				pressed = TargetState.Default;
@@ -56,19 +60,30 @@ namespace GambaUtilities.UI
 
 			public void SetState(InteractionState state)
 			{
-				TargetState target = GetTarget(state);
-
-				if (transition.Start(target, true))
+				if (ValidateState(state))
 				{
-					Apply(graphic, target);
+					TargetState target = GetTarget(state);
+
+					if (transition.Start(target, true))
+					{
+						Apply(graphic, target);
+					}
 				}
 			}
 
 			public void ApplyState(InteractionState state)
 			{
-				TargetState target = GetTarget(state);
+				if (ValidateState(state))
+				{
+					TargetState target = GetTarget(state);
 
-				Apply(graphic, target);
+					Apply(graphic, target);
+				}
+			}
+
+			private bool ValidateState(InteractionState state)
+			{
+				return state != InteractionState.Hover || enableHover;
 			}
 
 			private TargetState GetTarget(InteractionState state)
@@ -88,7 +103,7 @@ namespace GambaUtilities.UI
 				graphic.SetColor(state.color);
 				graphic.SetScale(state.scale);
 
-				if (state.overridePosition)
+				if (enablePosition)
 				{
 					graphic.SetLocalPosition(state.position);
 				}
@@ -146,13 +161,18 @@ namespace GambaUtilities.UI
 				transition.duration = duration;
 			}
 
+			public void ToggleHover()
+			{
+				enableHover = !enableHover;
+			}
+
 			public void TogglePosition()
 			{
-				overridePosition = !overridePosition;
+				enablePosition = !enablePosition;
 
-				normal.overridePosition = overridePosition;
-				hover.overridePosition = overridePosition;
-				pressed.overridePosition = overridePosition;
+				normal.enablePosition = enablePosition;
+				hover.enablePosition = enablePosition;
+				pressed.enablePosition = enablePosition;
 			}
 
 			#endregion
@@ -163,10 +183,10 @@ namespace GambaUtilities.UI
 		private struct TargetState : ITransitionable<TargetState>
 		{
 			[HideInInspector]
-			public bool overridePosition;
+			public bool enablePosition;
 
 			public Color color;
-			[ShowIf(nameof(overridePosition), true)]
+			[ShowIf(nameof(enablePosition), true)]
 			public Vector2 position;
 			public Vector2 scale;
 
@@ -199,7 +219,7 @@ namespace GambaUtilities.UI
 
 		[Space]
 		[SerializeField]
-		[Tooltip("Right-click to toggle position")]
+		[Tooltip("Responsive components of the button\n\nUI colors multiply with Graphic.color instead of replacing it. This can avoid calling Graphic.Rebuild(), which is expensive")]
 		private List<Target> targets;
 
 		[Space]
@@ -365,41 +385,27 @@ namespace GambaUtilities.UI
 		#region Context Menu
 
 		[InitializeOnLoadMethod]
-		private static void InitContextMenu()
-		{
-			EditorApplication.contextualPropertyMenu += OnContextMenu;
-		}
+		private static void InitContextMenu() => EditorUtilities.InitContextMenu<Button, Target>(OnContextMenu);
 
-		private static void OnContextMenu(GenericMenu menu, SerializedProperty property)
+		private static void OnContextMenu(GenericMenu menu, SerializedProperty property, Button button, Target target)
 		{
-			if (Validate(property, out Target target))
+			menu.AddItem(new GUIContent("Enable Hover"), target.enableHover, ToggleHover);
+			menu.AddItem(new GUIContent("Enable Position"), target.enablePosition, TogglePosition);
+
+			void ToggleHover() => Record(target.ToggleHover, "Toggle Hover");
+			
+			void TogglePosition() => Record(target.TogglePosition, "Toggle Position");
+
+			void Record(Action action, string description)
 			{
-				menu.AddItem(new GUIContent("Override Position"), target.overridePosition, TogglePosition);
+				CoreUtilities.RecordUndo(button, action + Update, description);
+
+				void Update()
+				{
+					EditorUtility.SetDirty(property.serializedObject.targetObject);
+					ActiveEditorTracker.sharedTracker.ForceRebuild();
+				}
 			}
-
-			void TogglePosition() => Button.TogglePosition(property, target);
-		}
-
-		private static bool Validate(SerializedProperty property, out Target target)
-		{
-			target = null;
-
-			bool isValid = true
-
-			&& property.serializedObject.targetObject.GetType() == typeof(Button)
-			&& property.type == nameof(Target)
-			&& !property.isArray
-			&& property.TryGetValueOfType(out target);
-
-			return isValid;
-		}
-
-		private static void TogglePosition(SerializedProperty property, Target target)
-		{
-			target.TogglePosition();
-
-			EditorUtility.SetDirty(property.serializedObject.targetObject);
-			ActiveEditorTracker.sharedTracker.ForceRebuild();
 		}
 
 		#endregion
@@ -439,6 +445,28 @@ namespace GambaUtilities.UI
 
 					EditorApplication.QueuePlayerLoopUpdate();
 				}
+			}
+		}
+
+		#endregion
+
+		// ----------------------------------------------------------------------------------------------------
+
+		#region Target
+
+		[CustomPropertyDrawer(typeof(Target))]
+		private class TargetDrawer : PropertyDrawer
+		{
+			public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
+			{
+				return EditorGUI.GetPropertyHeight(property, true);
+			}
+
+			public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
+			{
+				label.tooltip = "Right-click to toggle hover & position";
+
+				EditorGUI.PropertyField(position, property, label, true);
 			}
 		}
 
