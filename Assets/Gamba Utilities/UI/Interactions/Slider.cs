@@ -1,6 +1,7 @@
 using System;
 using GambaUtilities.Editor;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEditor;
 
 namespace GambaUtilities.UI
@@ -314,8 +315,21 @@ namespace GambaUtilities.UI
 		[ShowIf(nameof(space), InteractionSpace.World)]
 		private float pivot = 0.5f;
 
+		[Space]
+		[SerializeField]
+		private UnityEvent<float> onChange;
+
 		private RectTransform rectTransform;
 		private SliderState sliderState;
+
+		private event Action onHoverEnter;
+		private event Action onHoverExit;
+		private event Action onPress;
+		private event Action onEnd;
+		private event Action onCancel;
+		private event Action onRelease;
+
+		public UnityEvent<float> OnChange => onChange;
 
 		public float Value { get => value; set => SetValue(value); }
 
@@ -371,19 +385,23 @@ namespace GambaUtilities.UI
 					case TouchState.HoverExit: OnHoverExit(); break;
 					case TouchState.Press: OnPress(); break;
 					case TouchState.Hold: OnHold(); break;
-					case TouchState.Release:
-					case TouchState.Cancel: OnEnd(); break;
+					case TouchState.Release: OnRelease(); break;
+					case TouchState.Cancel: OnCancel(); break;
 				}
 			}
 
 			void OnHoverEnter()
 			{
 				targets.SetState(InteractionState.Hover);
+
+				onHoverEnter?.Invoke();
 			}
 
 			void OnHoverExit()
 			{
 				targets.SetState(InteractionState.Normal);
+
+				onHoverExit?.Invoke();
 			}
 
 			void OnPress()
@@ -391,6 +409,8 @@ namespace GambaUtilities.UI
 				targets.SetState(InteractionState.Pressed);
 
 				ProcessInput(touch.screenPosition);
+
+				onPress?.Invoke();
 			}
 
 			void OnHold()
@@ -398,9 +418,20 @@ namespace GambaUtilities.UI
 				ProcessInput(touch.screenPosition);
 			}
 
-			void OnEnd()
+			void OnRelease()
 			{
 				targets.SetState(InteractionState.Normal);
+
+				onEnd?.Invoke();
+				onRelease?.Invoke();
+			}
+
+			void OnCancel()
+			{
+				targets.SetState(InteractionState.Normal);
+
+				onEnd?.Invoke();
+				onCancel?.Invoke();
 			}
 		}
 
@@ -504,6 +535,8 @@ namespace GambaUtilities.UI
 			if (sliderState.HasChanged(space, value, length, pivot, rectTransform))
 			{
 				UpdateSlider();
+
+				onChange?.Invoke(value);
 			}
 		}
 

@@ -233,7 +233,9 @@ namespace GambaUtilities.UI
 		public event Action onHoverEnter;
 		public event Action onHoverExit;
 		public event Action onPress;
-		public event Action onAbort;
+		public event Action onEnd;
+		public event Action onRelease;
+		public event Action onCancel;
 
 		public UnityEvent OnClick => onClick;
 
@@ -305,7 +307,8 @@ namespace GambaUtilities.UI
 
 					Discard(touch);
 
-					onAbort?.Invoke();
+					onEnd?.Invoke();
+					onCancel?.Invoke();
 				}
 			}
 
@@ -313,13 +316,19 @@ namespace GambaUtilities.UI
 			{
 				SetState(InteractionState.Normal);
 
+				onEnd?.Invoke();
+				onRelease?.Invoke();
+
 				if (isCurrent) onClick?.Invoke();
-				else onAbort?.Invoke();
+				else onCancel?.Invoke();
 			}
 
 			void OnCancel()
 			{
 				SetState(InteractionState.Normal);
+
+				onEnd?.Invoke();
+				onCancel?.Invoke();
 			}
 
 			void SetState(InteractionState state)
