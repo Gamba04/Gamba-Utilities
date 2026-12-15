@@ -1,11 +1,12 @@
 using System;
-using GambaUtilities.Editor;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEditor;
 
 namespace GambaUtilities.UI
 {
+	using Editor;
+
 	[ExecuteAlways]
 	public class Slider : InteractiveGraphic
 	{
@@ -25,6 +26,9 @@ namespace GambaUtilities.UI
 		[Serializable]
 		private struct TargetGroup
 		{
+			[SerializeField, HideInInspector]
+			private Preview preview;
+
 			[SerializeField]
 			private TargetSelection selection;
 			[SerializeField]
@@ -109,11 +113,12 @@ namespace GambaUtilities.UI
 
 			#region Editor
 
-			public void EditorUpdate(TargetGraphic track, TargetGraphic fill, TargetGraphic handle)
+			public void EditorUpdate(TargetGraphic track, TargetGraphic fill, TargetGraphic handle, Preview preview)
 			{
 				this.track.EditorUpdate(track, selection, TargetSelection.Track);
 				this.fill.EditorUpdate(fill, selection, TargetSelection.Fill);
 				this.handle.EditorUpdate(handle, selection, TargetSelection.Handle);
+				this.preview.Update(preview, ApplyState);
 			}
 
 			#endregion
@@ -200,7 +205,7 @@ namespace GambaUtilities.UI
 			{
 				return state switch
 				{
-					InteractionState.None => default,
+					InteractionState.None => normal,
 					InteractionState.Normal => normal,
 					InteractionState.Hover => hover,
 					InteractionState.Pressed => pressed,
@@ -319,6 +324,10 @@ namespace GambaUtilities.UI
 		[SerializeField]
 		private UnityEvent<float> onChange;
 
+		[Space]
+		[SerializeField]
+		private Preview preview;
+
 		private RectTransform rectTransform;
 		private SliderState sliderState;
 
@@ -342,7 +351,7 @@ namespace GambaUtilities.UI
 		protected override void Init()
 		{
 			InitState();
-			InitColors();
+			InitTargets();
 			UpdateSlider();
 		}
 
@@ -352,8 +361,9 @@ namespace GambaUtilities.UI
 			sliderState = new SliderState(space, value, length, pivot, rectTransform);
 		}
 
-		private void InitColors()
+		private void InitTargets()
 		{
+			preview.Init();
 			targets.ApplyState(InteractionState.Normal);
 		}
 
@@ -669,7 +679,7 @@ namespace GambaUtilities.UI
 			fill.EditorUpdate(space);
 			handle.EditorUpdate(space);
 
-			targets.EditorUpdate(track, fill, handle);
+			targets.EditorUpdate(track, fill, handle, preview);
 
 			length = MathUtilities.Ramp(length);
 			pivot = Mathf.Clamp01(pivot);

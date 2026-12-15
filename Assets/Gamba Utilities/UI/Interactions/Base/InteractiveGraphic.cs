@@ -1,10 +1,12 @@
-using System;
+﻿using System;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEditor;
 
 namespace GambaUtilities.UI
 {
+	using Editor;
+
 	[SelectionBase]
 	[DisallowMultipleComponent]
 	[HideMonoScript]
@@ -131,6 +133,106 @@ namespace GambaUtilities.UI
 					InteractionSpace.World => nameof(sprite),
 					_ => null
 				};
+			}
+
+#endif
+
+			#endregion
+
+		}
+
+		[Serializable]
+		protected struct Preview
+		{
+			[SerializeField]
+			private InteractionState state;
+
+			#region Values
+
+			public Preview(InteractionState state) => this.state = state;
+
+			public static implicit operator Preview(InteractionState state) => new Preview(state);
+
+			public static implicit operator InteractionState(Preview preview) => preview.state;
+
+			public static implicit operator bool(Preview preview) => preview.state > InteractionState.None;
+
+			public static bool operator ==(Preview a, Preview b) => a.Equals(b);
+
+			public static bool operator !=(Preview a, Preview b) => !a.Equals(b);
+
+			public override bool Equals(object obj) => obj is Preview preview && preview.state == state;
+
+			public override int GetHashCode() => base.GetHashCode();
+
+			public void Init()
+			{
+				if (Application.isPlaying)
+				{
+					state = InteractionState.None;
+				}
+			}
+
+			/// <summary> Updates the preview with a new value, and calls <paramref name="applyState"/> if appropiate. </summary>
+			/// <remarks> This method is intended to be called on a hidden cached preview, triggered from <see langword="OnValidate"/>. </remarks>
+			public void Update(Preview preview, Action<InteractionState> applyState)
+			{
+				if (preview || this)
+				{
+					applyState(preview);
+				}
+
+				this = preview;
+			}
+
+			#endregion
+
+			// ----------------------------------------------------------------------------------------------------
+
+			#region Editor
+
+#if UNITY_EDITOR
+
+			[CustomPropertyDrawer(typeof(Preview))]
+			private class PreviewDrawer : PropertyDrawer
+			{
+				public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
+				{
+					SerializedProperty state = property.FindPropertyRelative(nameof(Preview.state));
+					InteractiveGraphic graphic = property.serializedObject.targetObject as InteractiveGraphic;
+
+					DrawState(position, state, label);
+					DrawButton(position, property, graphic);
+				}
+
+				private void DrawState(Rect position, SerializedProperty state, GUIContent label)
+				{
+					EditorGUI.PropertyField(position, state, label);
+				}
+
+				private void DrawButton(Rect position, SerializedProperty property, InteractiveGraphic graphic)
+				{
+					GUI.enabled = property.GetValueOfType<Preview>();
+
+					position.x = EditorGUIUtility.labelWidth;
+					position.width = 20;
+
+					if (GUI.Button(position, GUIContent.none, GUIStyle.none)) Refresh(graphic);
+
+					GUIContent content = new GUIContent("↻", "Refresh");
+					GUIStyle style = new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter };
+
+					EditorGUI.LabelField(position, content, style);
+
+					GUI.enabled = true;
+				}
+
+				private void Refresh(InteractiveGraphic graphic)
+				{
+					graphic.OnValidate();
+
+					EditorApplication.QueuePlayerLoopUpdate();
+				}
 			}
 
 #endif

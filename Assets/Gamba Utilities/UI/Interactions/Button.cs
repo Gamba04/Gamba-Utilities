@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
@@ -16,6 +16,8 @@ namespace GambaUtilities.UI
 		[Serializable]
 		private class Target : SerializableElement
 		{
+			[SerializeField, HideInInspector]
+			private Preview preview;
 			[HideInInspector]
 			public bool enableHover;
 			[HideInInspector]
@@ -90,7 +92,7 @@ namespace GambaUtilities.UI
 			{
 				return state switch
 				{
-					InteractionState.None => TargetState.Default,
+					InteractionState.None => normal,
 					InteractionState.Normal => normal,
 					InteractionState.Hover => hover,
 					InteractionState.Pressed => pressed,
@@ -145,10 +147,11 @@ namespace GambaUtilities.UI
 
 			#region Editor
 
-			public void EditorUpdate(int index, InteractionSpace space, InteractionState preview)
+			public void EditorUpdate(int index, InteractionSpace space, Preview preview)
 			{
 				UpdateValues(index, space);
-				ApplyState(preview);
+
+				this.preview.Update(preview, ApplyState);
 			}
 
 			private void UpdateValues(int index, InteractionSpace space)
@@ -228,7 +231,7 @@ namespace GambaUtilities.UI
 
 		[Space]
 		[SerializeField]
-		private InteractionState preview;
+		private Preview preview;
 
 		public event Action onHoverEnter;
 		public event Action onHoverExit;
@@ -243,7 +246,7 @@ namespace GambaUtilities.UI
 
 		protected override void Init()
 		{
-			preview = InteractionState.None;
+			preview.Init();
 			targets.ForEach(target => target.ApplyState(InteractionState.Normal));
 		}
 
@@ -411,48 +414,8 @@ namespace GambaUtilities.UI
 
 				void Update()
 				{
-					EditorUtility.SetDirty(property.serializedObject.targetObject);
+					EditorUtility.SetDirty(button);
 					ActiveEditorTracker.sharedTracker.ForceRebuild();
-				}
-			}
-		}
-
-		#endregion
-
-		// ----------------------------------------------------------------------------------------------------
-
-		#region Interaction State
-
-		[CustomPropertyDrawer(typeof(InteractionState))]
-		private class InteractionStateDrawer : PropertyDrawer
-		{
-			public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
-			{
-				EditorGUI.PropertyField(position, property, label);
-
-				DrawButton(position, property);
-			}
-
-			private void DrawButton(Rect position, SerializedProperty property)
-			{
-				position.x = EditorGUIUtility.labelWidth - 2;
-				position.width = 20;
-
-				if (GUI.Button(position, GUIContent.none, GUIStyle.none)) Refresh(property);
-
-				GUIContent content = new GUIContent("↻", "Refresh");
-				GUIStyle style = new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter };
-
-				EditorGUI.LabelField(position, content, style);
-			}
-
-			private void Refresh(SerializedProperty property)
-			{
-				if (property.serializedObject.targetObject is Button button)
-				{
-					button.OnValidate();
-
-					EditorApplication.QueuePlayerLoopUpdate();
 				}
 			}
 		}
